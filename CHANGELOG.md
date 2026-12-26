@@ -2,7 +2,7 @@
 
 ## 0.6.0 - 2026-12-26
 
-Petting a dog used to end in a scream. Not a whine - one of the six `Dog Cries (High Pitched Cry)` clips, the family a dog uses while it is being killed, so the reward for a good boy sounded like you had put your boot through him.
+Petting a dog used to end in a scream. Not a whine - one of the six `Dog Cries (High Pitched Cry)` clips, the family a dog uses while it is being killed, so completing a pet cycle played a death cry.
 
 - **Nothing in code chose that clip, so nothing in code could be edited to stop it.** The dog prefab wires the animator event `Petted` to that sound list, and the list happens to be the death-cry list. The event name is the only handle on the wiring, so the fix stands where the sounds are actually played: a gate on the four `AnimatorEventPlaySounds.SoundEvent` play methods that reads the triggering event and lets `Petted` through at zero.
 - **The clips were never touched, which is the point.** A dog that genuinely goes down still cries, because dying fires a different event name. Villagers pet the same dog prefab, so they pass through the same gate.

@@ -50,7 +50,7 @@ Confirmed in a live log:
 
 ---
 
-## 2. Making the dog worth the kibble (`[Dogs]`)
+## 2. Dog combat scaling (`[Dogs]`)
 
 `Moveset_DogCombatLeveling` against a player weapon, out of the asset:
 
@@ -105,7 +105,7 @@ Two dogs carry 195 vitality; one carries **100**. The same den pull that leaves 
 
 ---
 
-## 5. The inheritance — the hound bites as your arm bites (`[Inheritance]`)
+## 5. Inheritance (`[Inheritance]`)
 
 The hunter-pet bargain, assembled only out of what the game will actually tell us.
 
@@ -115,7 +115,7 @@ The hunter-pet bargain, assembled only out of what the game will actually tell u
 
 **Armour.** The dog counts `ArmorInheritFraction` (30 %) of your `Attribute_Armor` total as its own: `reduction = inherited / (inherited + ArmorMitigationK)`, capped at `ArmorMitigationCap` (0.6). Leather is ~10 a piece, plate 60-80, so a full kit is low hundreds — at K 150 that is ~6 % off a leather kit and ~29 % off plate. The reduction is applied by this mod **at the damage event**, not by writing an Armour attribute onto the pet: ASKA's native mitigation is not verifiable from the decompile, and an unverifiable lever is not a fix.
 
-**Read-only on your side of the ledger.** `ObservePlayerHit` only reads. The reduction prefix acts solely when the *receiver* resolves to a `Pet`; your health, the mobs' health and the dog's outgoing damage are never touched. `[Inheritance] LogFirstNApplications` (6) prints exactly what happened, including the two one-shot probes that name whatever the game really hands the pipeline:
+**Read-only on the player's side.** `ObservePlayerHit` only reads. The reduction prefix acts solely when the *receiver* resolves to a `Pet`; your health, the mobs' health and the dog's outgoing damage are never touched. `[Inheritance] LogFirstNApplications` (6) prints exactly what happened, including the two one-shot probes that name whatever the game really hands the pipeline:
 
 ```
 [inherit] player swing 17.00 from weapon range weapon=DraugarGreatsword[16.00-18.00] (base 0.00, bonus 3.85, result 25.24) -> dog flat bonus 5.10 on Dog_1
