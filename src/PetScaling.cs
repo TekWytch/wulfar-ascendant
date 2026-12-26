@@ -5,7 +5,7 @@ using UnityEngine;
 namespace Aelith.WulfarAscendant;
 
 /// <summary>
-/// Makes the dog worth the kibble.
+/// Scales damage a pet deals.
 ///
 /// Moveset_DogCombatLeveling versus any player weapon, straight out of the asset:
 ///

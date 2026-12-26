@@ -23,7 +23,7 @@
 
   <ItemGroup>
     <AssemblyMetadata Include="AI_Assisted_Creation"
-                      Value="This assembly was partially or fully created with the assistance of Generative AI (code, refactoring and documentation). Direction, diagnosis, testing and release decisions: Aelith (Aelith Creative)." />
+                      Value="This assembly was partially or fully created with the assistance of Generative AI (code, refactoring and documentation). Direction, diagnosis, testing and release decisions: Aelith, of Aelith Creative." />
     <AssemblyMetadata Include="AI_Model_Vendor"
                       Value="Nous Research (Hermes agent) - DeepSeek V4.1 Flash" />
   </ItemGroup>

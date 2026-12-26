@@ -10,6 +10,8 @@ Petting a dog used to end in a scream. Not a whine - one of the six `Dog Cries (
 - **`MuteEventNames` exists so a game patch cannot silently un-mute this.** If the developers rename the event, the mute stops finding its target and nothing would look wrong. `LogSoundEvents` prints the real name of every animator event with the clips it would play and whether it was muted, so re-discovery is one pet away. Both probes ship off; they were the instrument that found this, not a feature.
 - **`[Petting] MuteCompleteSound` ships `true`.** A screaming dog is nobody's design choice. Set it false for vanilla behaviour - the patch stays installed and simply stops acting, so the two states are one line apart.
 
+- **Creator credit and assembly metadata changed after the first 0.6.0 builds.** The author credit is Aelith, of Aelith Creative. That name replaced a legal name in the page, the README, the changelog and the assembly metadata, so binaries built before this change hash differently from the published ones. Behaviour is identical - the diff is strings and comments only.
+
 One wall, recorded: resolving the prefab's clip binding offline is not possible. UnityPy loads ASKA's `.assets` but cannot build typetrees without the assemblies mapped, so the answer had to come from the live game's own log. Nothing in feeding, scaling, survival, damage, inheritance or breeding changed in this release.
 
 ## 0.5.7 - 2026-12-26

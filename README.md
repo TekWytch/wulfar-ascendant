@@ -56,7 +56,7 @@ MIT. Source, commit history and per-version diffs: <https://github.com/TekWytch/
 
 ## AI disclosure
 
-**The code and the prose were drafted with an AI agent.** Direction, diagnosis of in-game behaviour, play-testing and every release decision are mine — Aelith, Aelith Creative. The agent wrote much of the code and documentation under that direction; I reviewed and edited what shipped.
+**The code and the prose were drafted with an AI agent.** Direction, diagnosis of in-game behaviour, play-testing and every release decision are mine — Aelith, of Aelith Creative. The agent wrote much of the code and documentation under that direction; I reviewed and edited what shipped.
 
 - **Tooling.** Nous Research Hermes agent (Sophia), running DeepSeek V4.1 Flash. Every build records it in the assembly metadata — `AI_Assisted_Creation` and `AI_Model_Vendor2`; check with `strings -a WulfarAscendant.dll | grep AI_`.
 - **What the AI produced.** C# source drafts across `src/` (Harmony patches, config bindings, diagnostic probes); log analysis used to form each diagnosis; drafts of this README, `TECHNICAL-NOTES.md`, the CHANGELOG, the release notes and the mod page — all edited by me before release.
