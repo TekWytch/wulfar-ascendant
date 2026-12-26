@@ -4,6 +4,8 @@
 
 I bring you the corrections. **The hunger** — he walks to the food he can smell instead of starving politely beside it. **The bite** — his damage follows your expertise. **The hide** — he keeps a health pool worth the name and takes a bite the way a dog takes a bite. **The inheritance** — he carries a share of your weapon's weight and your armour's stubbornness.
 
+*None of this brings back the hound you have already buried. I have made my peace with that. I have not made my peace with the rest of it.*
+
 *And the ledger, plainly, because a fine phrase is no substitute for a specification:* every lever is in its own config section, every one has an off switch, and every default is printed below. Nothing here changes the player, the enemies, or the save format.
 
 Nothing suppresses starvation, and nothing touches `_OnHungerChanged`, so it coexists with the other dog mods rather than fighting them for the same method.
