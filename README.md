@@ -366,4 +366,14 @@ If `[scale]` never appears, the asset scan did not find the moveset — the mod 
 
 ---
 
-Partially or fully AI-assisted code. Direction, diagnosis, testing and release decisions: Aelith (Aelith Creative). Source: <https://github.com/TekWytch/wulfar-ascendant>.
+## AI disclosure
+
+Plain English, because this is the one section where the voice would be a liability.
+
+**The code and the prose were drafted with an AI agent.** The work is developer-led: direction, diagnosis of in-game behaviour, play-testing and every release decision are mine — Aelith, Aelith Creative. The agent wrote much of the code and documentation under that direction, and I reviewed and edited what shipped.
+
+- **Tooling.** Nous Research Hermes agent (Sophia), running DeepSeek V4.1 Flash. Every build has recorded it in the assembly metadata since 0.4.1 — `AI_Assisted_Creation` and `AI_Model_Vendor2`; check with `strings -a WulfarAscendant.dll | grep AI_`.
+- **What the AI produced.** C# source drafts across `src/` (Harmony patches, config bindings, diagnostic probes); log analysis used to form each diagnosis; drafts of this README, the CHANGELOG, the release notes and the mod page — all edited by me before release.
+- **What the AI did not produce.** None of the findings. The seven `FSM_PetFindFood` variants, the `Petted` event wiring, the three failed damage gates and the moveset numbers all came from live sessions and log reads on my own install. No behaviour claim in this document is inferred from source code alone.
+- **Development history.** Public commit history and per-version diffs: <https://github.com/TekWytch/wulfar-ascendant>. The private canon history, including the versions that failed, goes back further and can be produced on request.
+- **Licence.** MIT — see `LICENSE`. Source: <https://github.com/TekWytch/wulfar-ascendant>.
