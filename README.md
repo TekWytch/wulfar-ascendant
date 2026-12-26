@@ -62,3 +62,9 @@ MIT. Source, commit history and per-version diffs: <https://github.com/TekWytch/
 - **What the AI produced.** C# source drafts across `src/` (Harmony patches, config bindings, diagnostic probes); log analysis used to form each diagnosis; drafts of this README, `TECHNICAL-NOTES.md`, the CHANGELOG, the release notes and the mod page — all edited by me before release.
 - **What the AI did not produce.** None of the findings. The seven `FSM_PetFindFood` variants, the `Petted` event wiring, the failed damage gates and the moveset numbers came from live sessions and log reads on my own install. No behaviour claim in these documents is inferred from source code alone.
 - **Development history.** Public commit history and per-version diffs: <https://github.com/TekWytch/wulfar-ascendant>. The private canon history, including the versions that failed, goes back further and can be produced on request.
+
+## Screenshots
+
+![Wulfar mid-pet, the fight-death cry gated out](https://raw.githubusercontent.com/TekWytch/wulfar-ascendant/main/docs/screenshots/wulfar-ascendant-01.png)
+
+Mid-pet in the wild. The animator event that used to fire the fight-death cry on every successful pet is gated out by 0.6.0.

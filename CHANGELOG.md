@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.6.1 - 2026-12-26
+
+Packaging only - the plugin binary is unchanged except for its version string.
+
+- **New icon.** The 0.6.0 icon was a placeholder drawn before the dogs were in the game. This is the mod in play: a pet cycle in the wild, which is what the version is about.
+- **The README carries a screenshot now.** The death-cry gate is hard to describe and trivial to see, so the page shows it rather than explaining it again.
+- **Nothing to reinstall for.** Same DLL behaviour, same config, same save. If you are already on 0.6.0 there is no reason to update.
+
 ## 0.6.0 - 2026-12-26
 
 Petting a dog used to end in a scream. Not a whine - one of the six `Dog Cries (High Pitched Cry)` clips, the family a dog uses while it is being killed, so completing a pet cycle played a death cry.

@@ -17,7 +17,7 @@ public class Plugin : BasePlugin
     // Must stay in step with <Version> in the csproj. It has drifted before (0.4.1 const shipping
     // inside a 0.5.x build), which makes every log line lie about what is actually running, so the
     // load banner now prints the assembly version too and warns when the two disagree.
-    public const string Version = "0.6.0";
+    public const string Version = "0.6.1";
 
     internal static ManualLogSource L;
     internal static Harmony Harmony;
