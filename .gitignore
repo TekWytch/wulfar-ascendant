@@ -1,0 +1,11 @@
+bin/
+obj/
+out/
+*.zip
+*.dll
+*.pdb
+refs/
+.refs/
+interop/
+__pycache__/
+.DS_Store
