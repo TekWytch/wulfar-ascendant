@@ -44,11 +44,24 @@ The config generates at `BepInEx/config/com.aelith.aska.wulfar_ascendant.cfg` on
 
 - **The threat axis is a measured no-op.** `Attribute_ThreatScore` is absent on every creature in the game, so no multiplier on it can bind. Do not install this for aggro control.
 - **Caves are not supported.** A cave is a world-context switch, not a doorway, so the mod does not follow a pet into one.
+- **The dog allowance is the settlement's militia,** so it counts the whole save — dogs kept at an outpost and pups still sitting in a pen as boxes all consume it. With `MilitiaDogRatio = 1`, a tier 3 Eye of Odin (10 militia) allows 10 dogs and upgrading the Eye is what raises the allowance.
 - **`MaxDogs` counts a boxed pup twice,** so the breeding cap lands around four grown dogs plus two pups. It errs toward underfilling.
 - **Weapon inheritance needs one swing.** With no fallback weapon value, the bonus starts after you have hit something in that session.
 - **Two kennels close together can claim each other's dogs,** because a released dog carries no kennel id and membership falls back to position.
 
 Four more limits, plus the measurements behind every claim above, are in **`TECHNICAL-NOTES.md`** — shipped in this download and in the public repo. That document carries the tables, the log lines and the versions that failed; the page you are reading is the summary.
+
+## Known issues and open questions
+
+This section exists because the mod's claims should be checkable, and a few of them are not yet checked. Everything below is a real gap, not a roadmap tease.
+
+**The pet survival fix is built, but not yet confirmed in a live fight (0.6.2).** The reasoning came from the logs of a winter invasion, and the compiled behaviour is modelled and checked — but the branch it rewrites only runs when a pet's vitality is below `PetVitalityFloor`, and the only honest way to exercise the zero-health case is to put a dog at zero and reload. That needs a real fight, so it is pending. Until it runs, read the revive path as "compiles, modelled, unverified in game". The line to look for in the log is `REVIVE downed pet`; before 0.6.2 the same situation logged a percentage, as if the dog had been alive with health to spare.
+
+**Not every dog joins a pack fight.** Over one invasion, three of seven dogs engaged while the rest stayed near the player. Whether that is aggro radius, a per-pet gate, or the engagement range in the game's own data is not known. Nothing in the mod claims to change it and no fix is attempted here — it is written down so that "the pack fights" is not read as a promise.
+
+**The floor only ever raises vitality.** A dog below `PetVitalityFloor` is lifted to it on the next load, and it does not come back down afterwards. Changing `ReviveFraction` later does not retroactively shrink a pool that has already been raised. This is also why a wounded dog's numbers can look like a free heal: to reach the floor it has to be lifted to it.
+
+**The kennel trough ships vanilla (0.6.11).** 0.6.9 and 0.6.10 raised kennel trough slots so one slot held 10 or 20 food. A vanilla dedicated server rejects that: it treats raw red meat as *uncountable* (depth 1), discards every client-side stack, and keeps crediting roughly one item per slot while your UI shows a full trough — a dog can starve in front of it. `KennelFoodStackSize = 1` with `KennelFoodFullStacks = false` installs no trough patch at all, which is the 0.6.11 default. Re-enabling it is only valid when the server runs the same build.
 
 ## Source and licence
 

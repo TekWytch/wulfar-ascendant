@@ -41,7 +41,6 @@ public class KennelAudit : MonoBehaviour
     }
 
     private static bool _autoDone;
-    private static bool _keyDiagDone;
     private static int _runs;
     private static float _lastDump;
     private static float _nextPupReport;
@@ -49,9 +48,13 @@ public class KennelAudit : MonoBehaviour
     private static readonly Dictionary<IntPtr, Snap> _seen = new();
     private static readonly List<string> _pending = new();
 
+    // Config-only repeat cadence. There is deliberately no keybind: this mod is under-the-hood
+    // only, and a keybind is a permanent input surface (conflicts, controller paths, remapping).
+    private const float MinRepeatSeconds = 10f;
+
     private float _nextScan;
     private float _nextWatch;
-    private float _nextKeyCheck;
+    private float _nextRepeat;
 
     private void Update()
     {
@@ -90,43 +93,15 @@ public class KennelAudit : MonoBehaviour
             PupReport();
         }
 
-        if (now < _nextKeyCheck) return;
-        _nextKeyCheck = now + 0.05f;
-
-        // The hotkey has gone silent on this install before, and a silent hotkey looks exactly like
-        // "nothing to report". Log what the keyboard actually sends so the configured key can be
-        // corrected instead of guessed at.
-        try
+        // Repeat pass, config-only. `AuditIntervalSeconds` = 0 (the default) means the single
+        // automatic pass above is all you get, which is the normal case. Set it to repeat the
+        // dump on a timer instead of on a keypress.
+        float every = Cfg.AuditIntervalSeconds == null ? 0f : Cfg.AuditIntervalSeconds.Value;
+        if (_autoDone && every >= MinRepeatSeconds && now >= _nextRepeat)
         {
-            var anyKb = Keyboard.current;
-            if (anyKb != null && anyKb.anyKey.wasPressedThisFrame)
-            {
-                var pressedNames = new StringBuilder();
-                foreach (var c in anyKb.allKeys)
-                    if (c.wasPressedThisFrame) pressedNames.Append(c.keyCode).Append(' ');
-                string names = pressedNames.ToString().Trim();
-                if (names.Length > 0)
-                    Plugin.L.LogInfo($"[audit] key seen: {names} (audit key configured: {Cfg.AuditKey.Value})");
-            }
+            _nextRepeat = now + every;
+            Dump($"repeat x{++_runs}");
         }
-        catch { }
-
-        if (!_keyDiagDone)
-        {
-            _keyDiagDone = true;
-            try
-            {
-                Plugin.L.LogInfo($"[audit] hotkey probe: key={Cfg.AuditKey.Value}, " +
-                                 $"Keyboard.current={(Keyboard.current == null ? "null" : "present")}");
-            }
-            catch (Exception e)
-            {
-                Plugin.L.LogInfo($"[audit] hotkey probe failed: {e.GetType().Name}");
-            }
-        }
-
-        if (KeyPressed(Cfg.AuditKey.Value))
-            Dump($"key x{++_runs}");
     }
 
     // ------------------------------------------------------------- change watch
@@ -237,25 +212,6 @@ public class KennelAudit : MonoBehaviour
         }
         catch { }
         return float.NaN;
-    }
-
-    /// <summary>
-    /// Read the key through the new Input System first, legacy second. Legacy Input.GetKeyDown throws
-    /// on this game's input setup rather than returning false, so a legacy-only hotkey is dead for the
-    /// whole session; and F1-F11 are already claimed by other mods, which is why the default is the
-    /// backquote. Both enums share key names, so one config string drives both paths.
-    /// </summary>
-    private static bool KeyPressed(KeyCode code)
-    {
-        try
-        {
-            var kb = Keyboard.current;
-            if (kb != null && Enum.TryParse<Key>(code.ToString(), true, out var key))
-                return kb[key].wasPressedThisFrame;
-        }
-        catch { }
-
-        try { return Input.GetKeyDown(code); } catch { return false; }
     }
 
     // ------------------------------------------------------------------- dump

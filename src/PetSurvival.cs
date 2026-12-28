@@ -24,7 +24,9 @@ namespace Aelith.WulfarAscendant;
 ///   2. VITALITY FLOOR (VitalityFloor). Attribute 10 is Attribute_Vitality ("influences max
 ///      health"). Applied as an ADD modifier, never SetValue, so any buff already stacked on the
 ///      dog survives. Current health is rescaled by the same RATIO it had before, so the dog does
-///      not get a free heal - it gets a bigger pool at the same percentage.
+///      not get a free heal - it gets a bigger pool at the same percentage. The single exception is
+///      a pet already at 0 health: that is a revive, not a rescale, so it is driven by
+///      ReviveFraction and always logged with the word REVIVE.
 ///   3. PET THREAT (PetThreatScore). Attribute 18 is Attribute_ThreatScore and NO creature carries
 ///      it: dogs read 15, villagers 10, mobs 5 straight off their data sheets, so ThreatTuning's
 ///      MULTIPLY modifier can never bind. AttributeManager.AddAttribute can CREATE it, which is the
@@ -91,27 +93,55 @@ internal static class PetSurvival
         float before = SafeValue(vit);
         if (before < 0f || before >= floor) return;
 
-        // Ratio first: a dog that walks in at 60% health should leave at 60% of a bigger pool,
-        // not at full. No free heal on a level-up we caused.
+        // Read health BEFORE the floor and derive the ratio only from that reading. The previous
+        // version fell back to the POST-floor ratio when pre-floor health was zero, and that ratio
+        // is always 1.0 - so a downed dog was resurrected to a full pool and logged as "100%",
+        // which is precisely the confusion this block claimed to have fixed. Measured 2026-12-26
+        // in a Winter invasion: "health 0->195 of 195 (100%)" on a dog that entered at zero.
         float ratio = 1f;
         float healthBefore = ReadHealth(am, out float healthMax);
+        bool maxKnown = healthBefore > 0f && healthMax > 0f;
+        if (maxKnown) ratio = Mathf.Clamp01(healthBefore / healthMax);
 
         vit.AddModifier(new AttributeModifier(floor - before, ModifierOperation.ADD));
 
         float after = SafeValue(vit);
-        float healthAfter = ReadHealth(am, out float healthMaxAfter);
+        ReadHealth(am, out float healthMaxAfter);
 
-        // A healthy dog that walks in full must stay full, and a wounded one must stay wounded at the
-        // same percentage. Both of those are the ratio path. The fallback below is the one case that
-        // silently grants a full pool: health read as zero or unreadable. It stays full-pool (forcing
-        // 0 could leave a downed pet permanently unusable) but it is now labelled, so a log line
-        // reading "100%" can no longer be confused with a genuine full-health dog.
-        string healed = "health not readable";
-        if (healthBefore > 0f && healthMax > 0f) ratio = Mathf.Clamp01(healthBefore / healthMax);
-        else if (healthAfter > 0f && healthMaxAfter > 0f) ratio = Mathf.Clamp01(healthAfter / healthMaxAfter);
-        else healed = $"health unreadable or zero (read {healthBefore:0.#} of {healthMax:0.#}) - " +
-                       "granting full pool";
-        if (healthAfter >= 0f && healthMaxAfter > 0f)
+        // Three cases, and the log names which one ran - never a bare percentage that could mean
+        // two different things:
+        //   wounded/full -> the same percentage on a bigger pool (no free heal)
+        //   downed (0)   -> ReviveFraction policy, labelled REVIVE so it is never read as a heal
+        //   unreadable   -> health left exactly as it was; we do not guess a value
+        string healed;
+        if (healthBefore <= 0f)
+        {
+            float frac = Mathf.Clamp01(Cfg.PetReviveFraction.Value);
+            if (frac <= 0f)
+                healed = $"downed at 0 health, ReviveFraction 0 - left downed (pool {healthMaxAfter:0.#})";
+            else if (healthMaxAfter <= 0f)
+                healed = "downed at 0 health, pool unreadable - left downed";
+            else
+            {
+                float target = healthMaxAfter * frac;
+                try
+                {
+                    SetHealth(am, target);
+                    healed = $"REVIVE downed pet {healthBefore:0.#}->{target:0.#} of {healthMaxAfter:0.#} " +
+                             $"({frac * 100f:0}% of pool - policy, not a heal)";
+                }
+                catch (Exception e) { healed = $"REVIVE failed: {e.GetType().Name}"; }
+            }
+        }
+        else if (!maxKnown)
+        {
+            healed = $"health unreadable (read {healthBefore:0.#} of {healthMax:0.#}) - left alone, no guess";
+        }
+        else if (healthMaxAfter <= 0f)
+        {
+            healed = $"pool unreadable after floor (was {healthMax:0.#}) - health left alone";
+        }
+        else
         {
             float target = healthMaxAfter * ratio;
             try

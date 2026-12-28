@@ -102,6 +102,11 @@ Two dogs carry 195 vitality; one carries **100**. The same den pull that leaves 
 - `IncomingDamageMultiplier = 0.7` — flat hide. Damage a pet **takes** is cut by 30 %.
 - `VitalityFloor = 195` — any pet below 195 `Attribute_Vitality` is raised to it, applied as an **add** modifier and never a set, with current health rescaled by the same ratio, so the dog gets a bigger pool at the same percentage rather than a free heal.
 - `PetThreatScore = 0` — the threat axis is a measured no-op; see the honest limits.
+- `PetReviveFraction = 0.4` — what a pet that is **already down** returns with, as a share of its pool. Added in 0.6.2, defaulted to 0.4 in 0.6.9.
+
+**0.6.2 corrected the downed-pet case.** Before it, the ratio was taken from vitality *after* the floor had been added, so a pet at zero health read `vitality floor 195: 0 -> 195 of 195 (100%)` and was written back at full — a resurrection, logged as though it had merely been rescaled. That line is the whole defect: the branch that exists to preserve a percentage was reporting 100 % for a pet that had none. The ratio now comes from health *before* the floor, and a pet at zero logs `REVIVE downed pet` rather than a percentage, so the two cases can never be confused in a log again.
+
+**0.6.9 dropped the default from 1.0 to 0.4.** At 1.0 a downed dog stood back up at *full* health, which meant no fight could ever cost a dog anything and even a blood moon had no stakes — the pack was functionally unkillable while every other number stayed honest. 0.4 keeps the whole offensive side (the pack still hits at `PetDamageMultiplier`) and only makes a loss cost recovery: a downed dog returns at 40 % of its pool and has to be kept out of the next pull. The pools, the 0.7 multiplier and the 195 floor are otherwise untouched, so this is a stakes change, not a survivability change. Set it back to 1.0 to restore the old behaviour. The zero-health path itself has not yet been exercised in a live fight — that gap is recorded in *Known issues and open questions* in the README rather than left for a player to discover.
 
 ---
 
@@ -129,6 +134,10 @@ The hunter-pet bargain, assembled only out of what the game will actually tell u
 Verified in a live save: two pups born in two different sessions, both spawned, both persisted through a reload, both wearing an inherited coat. Ships **off by default** — turn it on to use it.
 
 `[Breeding]` uses Valheim's rule because ASKA stores sex only on the dog-box *item*: a dog that is walking around has no readable sex, so "two grown dogs of this kennel in range" is the only honest predicate. The pup is minted as a dog box, flagged immature and handed to the kennel, so it spawns and saves through the game's own path. Every decision prints once with its reason — `[breed] waiting: pen full: 8 of 8 dogs`, or `[breed] pup: … added=1, post-add flag reads immature` — and if a kennel has never held a box it says `no dog-box species known yet` instead of guessing a species.
+
+**The settlement allowance is the game's own number.** The Eye of Odin grants militia slots per tier, and the mod reads that live from `VillagerOutlet.GetMaxMilitiaCount()` — the field behind it is `militiaPopulation`, fed by `SettlementTemplate.militiaPopulationCount` — rather than keeping a tier table a game patch could invalidate. `MilitiaDogRatio = 1` turns one militia slot into one dog across the whole save, so a tier 3 Eye allows 10 dogs and the Eye tier itself is the progression knob. The count is global on purpose: six kennels each obeying their own `MaxDogs` is how a pack gets out of hand. Boxes waiting in a pen count too, because a box is a dog that has not spawned yet. Slots are cached 10s and re-read, so an upgraded Eye raises the allowance without a reload. `MilitiaDogMin = 2` covers the pre-Eye window when the outlet reads 0, and `MilitiaDogMax = 16` is the lag ceiling. Nothing is culled — at the allowance a kennel simply stops starting pups, exactly as a full pen does, and the log says which gate stopped it.
+
+**Balance call (Aelith, 2026-12-26): one dog per militia slot stands.** The pack is already strong per dog — `PetDamageMultiplier 2.5` on top of moveset scaling and inherited gear — so the count is the right thing to cap and 1:1 is the intended balance point for a tier 3 Eye. Do not raise `MilitiaDogRatio` to 1.5 to "get more dogs" without a matching nerf on the strength side; the two together are what make ten dogs read as a warband instead of a pet collection.
 
 **The coat is inherited, and that is the one invented rule here.** Colour lives on the dog-box item as a single 0-1 float, which the kennel copies onto the dog when it spawns it. The pup's box is written with the parents' midpoint, a small drift and a rare full mutation before it is handed over: `[breed] coat: inherited 0.72+0.84 -> 0.73 (drift -0.06); box reads 0.73`, and the spawned dog samples back at `coat 0.73`. Nothing inherited before this mod did it, because the base game has no dog breeding at all.
 
@@ -162,6 +171,46 @@ No code chooses that clip. The prefab wires the animator event `Petted` to that 
 | the death path survives | death and hurt are separate event names, and no clip asset was modified |
 
 `MuteEventNames` exists so a game patch that renames the event cannot silently un-mute the mod: `LogSoundEvents` prints the real name of every animator event that fires, so re-discovery is one pet away.
+
+---
+
+## 8. Trough depth (`[Feeding]`, 0.6.9, full-stack mode 0.6.10)
+
+A kennel trough empties in minutes once a pack is fed from it, and the reason is not the slot count. Read
+straight out of the bundle:
+
+| Asset | `overrideStackSizes` | storage classes | users in game |
+|---|---|---|---|
+| `Storage_SmallItems_DogFood` | **1** (on) | `SmallItem = 1` | 2 — the kennel food containers |
+| `Storage_SmallItems_FoodTrough` | 0 (off) | `SmallItem`, `SmallItem2` = 10 | 13 — field/livestock troughs |
+
+The kennel trough is an `ItemContainer` with `capacity = 10` whose `containerType` is
+`Storage_SmallItems_DogFood`, and that type overrides the `SmallItem` stack size down to **1**. Ten slots,
+one item per slot, ten food items, done. The field trough is a *different asset* — same shape, no override,
+stack size 10 — which is exactly why the kennel empties and the field troughs do not.
+
+**The fix leaves capacity alone.** Capacity is what the UI grid and the interaction layout are drawn from,
+so raising it would mean 200 slots on screen. Instead `ItemContainerType.GetStackSize` is postfixed for the
+matched container types only and the answer is raised to `KennelFoodStackSize`. Ten slots stay
+ten slots; each one then holds up to `KennelFoodStackSize` of a single food item. **0.6.11 ships this off**:
+the default is 1, which installs no patch at all, so the shipped trough is vanilla — see 8.1 for why. The postfix
+never lowers a value — a type that already stacks deeper keeps its own number — and matching is by
+container-type **name**, so the 13 field troughs are untouched and the whole thing is one config edit from
+off (`KennelFoodStackSize = 1` installs no patch at all).
+
+Both `GetStackSize` overloads are patched (`ItemStorageClass` and `ItemInfo`) so the answer is ours whichever
+route the storage code arrives on.
+
+**Field-confirmed in play (Aelith, 2026-12-27):** "the red meat I put in normally stacks to 10, it's now stacking to 20" — and the log agreed, `targeted=True, capacity 10, stack size 20 -> 200 food items`. Note what that observation carries: the postfix **replaces the item's own stack size inside the matched containers**, it does not merely restore it. Red meat's own `ItemInfo.stackSize` is 10, so a slot at 20 holds two natural stacks of it, while an item whose own stack is 1 gets twenty. If "one stack per slot" is the goal, set `KennelFoodStackSize` to the item's own stack size (10 for meat) and the trough holds 100; 20 is the deliberately generous setting.
+
+The log proves which trough it found, once per kennel:
+
+```
+[food] kennel trough container type matched: 'Storage_SmallItems_DogFood'
+[food] trough 'Storage_SmallItems_DogFood': slot stack size 1 -> 20. Capacity is untouched ...
+[food] kennel trough: container type 'Storage_SmallItems_DogFood', capacity 10, targeted=True,
+       stack size 20 -> 200 food items when full (vanilla: 10)
+```
 
 ---
 
@@ -208,6 +257,12 @@ ForceSearchSources = true
     ; Ensure both world items and storages are searched.
 LogFirstNInterventions = 5
     ; How many range rewrites to log in full detail at Info level (0 = none).
+KennelFoodStackSize = 1
+    ; How many of ONE food item fit in a kennel trough slot (vanilla 1). 1 installs no patch at all, which is the 0.6.11 default: the trough ships vanilla.
+KennelFoodFullStacks = false
+    ; One full stack per slot: the slot takes whatever the item itself stacks to (10 for red meat) instead of a fixed depth. Off since 0.6.11; KennelFoodStackSize is then only the fallback for the class overload that never names an item.
+KennelFoodTypes = Storage_SmallItems_DogFood
+    ; Comma-separated container-type names whose slots get KennelFoodStackSize.
 
 [Diagnostics]
 LogEverySearch = false
@@ -268,6 +323,8 @@ IncomingDamageMultiplier = 0.7
     ; Flat multiplier on damage a PET takes - the Beastmaster hide.
 VitalityFloor = 195
     ; Minimum Attribute_Vitality (id 10) for any pet.
+ReviveFraction = 0.4
+    ; Share of its pool a DOWNED pet returns with. 0.4 since 0.6.9; 1.0 restores the old full revive, 0 leaves it downed.
 PetThreatScore = 0
     ; EXPERIMENTAL.
 
@@ -281,13 +338,17 @@ EnableTargetProbe = false
 
 [Dev]
 EnableLoginProbe = false
-    ; Read-only diagnostic: on login, samples where the companion is relative to the player for 120s and prints a verdict on whether vanilla walks it hom…
+    ; Read-only diagnostic: on login, samples where the companion is relative to the player for 120s and prints a verdict on whether vanilla walks it home, warps it, or leaves it.
+PetIdentityProbe = false
+    ; Read-only diagnostic: dumps each pet's serializable components and the DataObject tree, which is where the save's pet ids come from. Writes nothing; at most 6 pets per session.
 
 [Audit]
 Enabled = false
-    ; Read-only kennel/dog reconnaissance, OFF by default.
-Key = KeyCode.BackQuote
-    ; Key that triggers another audit pass, so the dump can be repeated after feeding the trough, adding a second dog, or a pup maturing.
+    ; Read-only kennel/dog reconnaissance, OFF by default. Runs once automatically once a kennel and a dog both exist.
+IntervalSeconds = 0
+    ; Repeat the full dump on a timer, in seconds. 0 = the single automatic pass only. Minimum 10; below that is ignored.
+ChangeAlerts = true
+    ; One line when a dog's numbers actually move, instead of re-dumping all sixty lines every time a dog ages a fraction.
 
 [Breeding]
 Enabled = false
@@ -298,8 +359,14 @@ Radius = 20
     ; Metres between the two grown dogs for them to breed (0 = 20m). Dog-to-dog distance, not distance from the kennel.
 MaxRoam = 25
     ; How far from the pen a grown dog may stand and still count for this kennel (0 = trust the pen's own premise collider).
-MaxDogs = 8
-    ; Hard cap on dogs (pups included) hosted by this kennel.
+MaxDogs = 16
+    ; Per-kennel safety net: hard cap on dogs (pups included) hosted by one kennel. Keep it at or above the militia allowance or the pen stops before the settlement-wide rule is reached. 0 = no cap.
+MilitiaDogRatio = 1
+    ; Dogs allowed per militia slot the settlement's Eye of Odin grants, counted across the whole save instead of per kennel. 1 = as many dogs as your militia, so a tier 3 Eye (10 slots) allows 10 dogs and upgrading the Eye is what raises the allowance. At the allowance no kennel starts a new pup; nothing already alive is removed. 0 = off, leaving MaxDogs as the only cap.
+MilitiaDogMin = 2
+    ; Floor for the militia-scaled allowance, so a settlement with no Eye of Odin yet still keeps a breeding pair.
+MilitiaDogMax = 16
+    ; Hard ceiling on the militia-scaled allowance whatever the Eye grants, so a big village cannot breed itself into a lag machine. 0 = no ceiling.
 CooldownMinutes = 20
     ; Minutes before the same kennel breeds again.
 RequireFood = true
@@ -350,6 +417,7 @@ If `[scale]` never appears, the asset scan did not find the moveset — the mod 
 - **Caves are not supported.** `WorldContextLevels` is `OUTDOOR / UNDERGROUND / STRUCTURE`; a cave is a world-context switch, not a doorway, so a dog cannot simply follow you in. Its own project.
 - **Villagers now appear targetable,** and pet damage is multiplied. Vanilla dogs do not turn on settlers; if a dog ever takes a swing at a villager, that is a bug worth reporting.
 - **`MaxDogs` counts a boxed pup twice.** The gate compares `hosted + penBoxes` against the cap, but a pup is both a hosted dog and a box, so a pen of 4 grown dogs with 2 pups reads as `6 dog(s) + 2 box(es)` = 8 and stops breeding at `MaxDogs = 8`. The direction is safe — a pen never overfills — but the effect is that the cap lands around 4 grown dogs plus 2 pups. Watch for this if you raise the cap for a big pack.
+- **The militia allowance is settlement-wide and counts boxes.** `MilitiaDogRatio` compares every `Pet` in the save plus every box sitting in a pen against militia slots × ratio, so dogs kept at an outpost consume the same allowance as the main kennel, and a box that has not spawned yet already counts. It reads `VillagerOutlet` live (cached 10s); if a patch renames that method the mod logs once and falls back to the `MilitiaDogMin` floor rather than blocking breeding outright.
 - **Weapon inheritance needs one swing** to know what you are holding (`WeaponFallbackDamage = 0`).
 
 ---
@@ -374,3 +442,57 @@ dotnet build -c Release -p:GameDir="/path/to/steamapps/common/ASKA"
 ```
 
 Requires the .NET SDK (8 or newer). Every game reference is `Private=false`, so no game-derived assembly is ever copied into the output — the build produces `WulfarAscendant.dll` and nothing else.
+
+## 8.1 One full stack per slot (0.6.10) — RETIRED 0.6.11
+
+**Decision 2026-12-28 (Aelith):** back to vanilla, feature off by default. `KennelFoodStackSize = 1`,
+`KennelFoodFullStacks = false`, so `Plugin.Awake` installs no trough postfix at all. Reasons, in her words and
+the evidence behind them:
+
+- A dog died and the game showed a **death toast at login** — the only record of it; there is no pet-death
+  line in the server log, and the settlement event log's 40 events contain nothing pet-related.
+- The trough is not load-bearing for feeding: dogs also eat from nearby containers and from **unskinned
+  carcasses**, so the deepened trough was never worth the risk it carried.
+- Deploying it requires the server to run the same build; client-only is not a valid configuration (see the
+  retraction below).
+
+Do not re-enable on a server that is not itself patched. The rejection signature is
+`grep -ac uncountable <server log>` — it must be 0, or the trough is lying to the player.
+
+
+
+Aelith's framing on 2026-12-28: *"vanilla is 1 item per slot — put 1 stack per slot."* A hardcoded 20 was the
+wrong shape of answer twice over: it is not the game's meat stack (red meat stacks **10**; the 20 that produced
+200 items in 0.6.9 was the config overriding the item's own limit), and other foods stack differently again. The
+postfix on the `ItemInfo` overload now reads **`ItemInfo.stackSize`** and uses the item's own depth, so a slot
+holds however much of that food would fit in a backpack slot. Field-confirmed 2026-12-28: meat stacks correctly
+at **10 per slot**, i.e. 100 food in a 10-slot kennel trough. Verified against the interop assembly:
+
+- `SandSailorStudio.Inventory.ItemInfo.stackSize` is a public `int` field, and it lives in
+  `SandSailorStudio.dll`, not `Assembly-CSharp.dll` — point `ilspycmd -t` at the former or it reports the
+  type as "not found in the module being decompiled".
+- `ItemContainerType.GetStackSize(ItemInfo)` and `GetStackSize(ItemStorageClass)` both exist; only the first
+  can see an item, so `KennelFoodStackSize` survives as the fallback for the class overload.
+
+`KennelFoodFullStacks = true` (default) enables this; false restores fixed-depth behaviour.
+
+**Server-side finding — RETRACTED, the opposite is true (2026-12-28).** A vanilla dedicated server does NOT
+accept the deepened stacks. `server-live.log` carries 63 rejections in 7 bursts, one per container sync:
+
+```
+Remote tried to change the count of Raw Red Meat that is uncountable on Kennel_L1(Clone) on container FoodContainerArea_dmgRec
+```
+
+The check is on the *item*, not the container: raw red meat is flagged uncountable (stack depth 1) in vanilla
+data, so the server discards every client-side stack of 10 and keeps 1 per slot. Consequences:
+
+- The client UI shows a full trough (10 per slot) while the server credits ~1 per slot. A dog can starve in
+  front of a visually full trough, which is the suspected cause of the dog death on login 2026-12-28.
+- Client-only deployment is therefore **not** a valid configuration for this feature. The trough depth has to
+  be agreed by the server, or the sync check itself has to be relaxed.
+- The rejection message is the diagnostic to grep for: `grep -ac uncountable <log>` must be 0 with a correct
+  install. Treat any non-zero count as "the trough is lying to the player".
+
+The string `that is uncountable on ` is present in `global-metadata.dat`, not in the interop assemblies, so the
+emitting method is found by locating it in `Assembly-CSharp.dll` through il2cpp metadata rather than by grepping
+the DLLs directly.

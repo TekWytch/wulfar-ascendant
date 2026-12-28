@@ -123,6 +123,7 @@ public class ThreatDriver : MonoBehaviour
             foreach (var p in all)
             {
                 PetSurvival.TryApply(p);        // vitality floor + pet threat, config-gated inside
+                PetIdentityProbe.TryDump(p);    // dev-only, config-gated inside
                 ThreatTuning.TryApply(p);
             }
         }

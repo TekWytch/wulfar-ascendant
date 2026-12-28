@@ -83,7 +83,11 @@ public class BreedingDriver : MonoBehaviour
             Plugin.L.LogInfo($"[breed] armed: every {Cfg.BreedInterval.Value:0}s, cap {Cfg.BreedCap.Value} dogs, " +
                              $"cooldown {Cfg.BreedCooldown.Value:0} min, food " +
                              $"{(Cfg.BreedRequireFood.Value ? $"required (>={Cfg.BreedMinFood.Value})" : "not required")}, " +
-                             $"gate: two grown dogs of this kennel inside its premise and within {PairRadius():0}m of each other");
+                             $"gate: two grown dogs of this kennel inside its premise and within {PairRadius():0}m of each other, " +
+                             $"settlement allowance {Cfg.BreedMilitiaRatio.Value:0.##} dog(s) per militia slot " +
+                             (MilitiaSlots() > 0
+                                 ? $"({MilitiaSlots()} slots -> {MilitiaDogCap()} dogs)"
+                                 : "(militia slots not readable yet, floor applies)"));
         }
 
         float now = Time.unscaledTime;
@@ -132,10 +136,20 @@ public class BreedingDriver : MonoBehaviour
         var pets = FindObjectsOfType<Pet>();
         if (pets == null || pets.Length == 0) return;
 
+        // Global headcount for the militia-scaled allowance. Boxes waiting in a pen count too: a box IS a
+        // dog that has not spawned yet, and leaving it out lets one litter overshoot the allowance.
+        int globalDogs = pets.Length;
+        foreach (var k in kennels) KennelFood.Note(k);
         foreach (var k in kennels)
         {
             if (k == null) continue;
-            try { Consider(k, pets, now); }
+            try { globalDogs += PenBoxCount(k); } catch { }
+        }
+
+        foreach (var k in kennels)
+        {
+            if (k == null) continue;
+            try { Consider(k, pets, now, globalDogs); }
             catch (Exception e)
             {
                 Plugin.L.LogWarning($"[breed] kennel {NameOf(k)}: {e.GetType().Name}: {e.Message}");
@@ -143,7 +157,7 @@ public class BreedingDriver : MonoBehaviour
         }
     }
 
-    private static void Consider(Kennel k, Pet[] pets, float now)
+    private static void Consider(Kennel k, Pet[] pets, float now, int globalDogs)
     {
         int key = k.GetInstanceID();
         LearnSpecies(k, key);
@@ -182,6 +196,15 @@ public class BreedingDriver : MonoBehaviour
                 : $"pen full: {hosted} of {cap} dogs hosted here");
             return;
         }
+
+        int allowance = MilitiaDogCap();
+        if (allowance > 0 && globalDogs >= allowance)
+        {
+            Note(key, $"settlement dog allowance reached: {globalDogs} dog(s) alive or in a pen against " +
+                      $"{allowance} ({MilitiaSlots()} militia slot(s) x {Cfg.BreedMilitiaRatio.Value:0.##}) - " +
+                      "raise the Eye of Odin, or set Breeding/MilitiaDogRatio to 0 to lift this");
+            return;
+        }
         if (Cfg.BreedRequireFood.Value && FoodCount(k) < Cfg.BreedMinFood.Value)
         {
             Note(key, $"needs food: kennel feeder holds {FoodCount(k)}, want >={Cfg.BreedMinFood.Value}");
@@ -195,6 +218,111 @@ public class BreedingDriver : MonoBehaviour
         }
 
         Spawn(k, key, info, a, b, pair, now);
+    }
+
+    // ---- settlement dog allowance ---------------------------------------------------------------
+
+    // Militia slots are the game's own number: VillagerOutlet.militiaPopulation, granted by the Eye of
+    // Odin tier (the Eye's SettlementTemplate carries militiaPopulationCount). Reading it live means the
+    // allowance tracks whatever tier the save is actually on, with no table to keep in sync. Cached for
+    // 10s because this runs on the breeding tick and the value only changes when the Eye is upgraded.
+    private static int _militiaSlots;
+    private static float _militiaNextRead;
+    private static bool _militiaWarned;
+    private static bool _militiaLogged;
+    private static bool _noOutletWarned;
+
+    private static int MilitiaSlots()
+    {
+        float now = Time.unscaledTime;
+        if (now < _militiaNextRead) return _militiaSlots;
+        _militiaNextRead = now + 10f;
+
+        int best = 0;
+        int found = 0;
+        int owned = 0;
+        try
+        {
+            // Resources.FindObjectsOfTypeAll, NOT Object.FindObjectsOfType<VillagerOutlet>(): IL2CPP only
+            // emits the generic instantiations the game itself calls, and ASKA never calls
+            // FindObjectsOfType<VillagerOutlet>(), so that overload silently returns nothing - 0.6.7
+            // shipped exactly that and logged "militia slots not readable yet" for a whole session.
+            // FindObjectsOfTypeAll<T> is an interop helper with no game-side instantiation to strip, but it
+            // also returns prefab assets out of the bundle, so live outlets are the ones with an
+            // OwnerStructure wired; if none carry one, use every hit rather than reporting zero.
+            var outlets = Resources.FindObjectsOfTypeAll<VillagerOutlet>();
+            var all = new List<int>();
+            var live = new List<int>();
+            if (outlets != null)
+            {
+                foreach (var o in outlets)
+                {
+                    if (o == null) continue;
+                    int m;
+                    try { m = o.GetMaxMilitiaCount(); }
+                    catch
+                    {
+                        try
+                        {
+                            var pi = o.GetType().GetProperty("militiaPopulation");
+                            if (pi != null) m = Convert.ToInt32(pi.GetValue(o));
+                            else
+                            {
+                                var fi = o.GetType().GetField("militiaPopulation");
+                                m = fi != null ? Convert.ToInt32(fi.GetValue(o)) : 0;
+                            }
+                        }
+                        catch { continue; }
+                    }
+                    all.Add(m);
+                    bool hasOwner = false;
+                    try { hasOwner = o.OwnerStructure != null; } catch { }
+                    if (hasOwner) live.Add(m);
+                }
+            }
+
+            owned = live.Count;
+            var pick = live.Count > 0 ? live : all;
+            found = pick.Count;
+            foreach (var m in pick) if (m > best) best = m;
+        }
+        catch (Exception e)
+        {
+            if (!_militiaWarned)
+            {
+                _militiaWarned = true;
+                Plugin.L.LogWarning($"[breed] militia slots unreadable ({e.GetType().Name}: {e.Message}) - " +
+                                    "the dog allowance falls back to its floor");
+            }
+        }
+
+        if (found > 0 && (best != _militiaSlots || !_militiaLogged))
+        {
+            _militiaLogged = true;
+            _militiaSlots = best;
+            Plugin.L.LogInfo($"[breed] settlement militia slots: {best} -> dog allowance {MilitiaDogCapFor(best)} " +
+                             $"({found} outlet(s) read, {owned} attached to a structure)");
+        }
+        else if (found == 0 && !_noOutletWarned)
+        {
+            _noOutletWarned = true;
+            Plugin.L.LogWarning("[breed] no VillagerOutlet in the scene - the dog allowance stays on its floor " +
+                                "until the villager structure loads; re-checked every 10s");
+        }
+        return _militiaSlots;
+    }
+
+    private static int MilitiaDogCap() => MilitiaDogCapFor(MilitiaSlots());
+
+    private static int MilitiaDogCapFor(int slots)
+    {
+        float ratio = Cfg.BreedMilitiaRatio.Value;
+        if (ratio <= 0f) return 0;
+        int cap = slots > 0 ? Mathf.RoundToInt(slots * ratio) : 0;
+        cap = Mathf.Max(cap, Cfg.BreedMilitiaMin.Value);
+        int ceiling = Cfg.BreedMilitiaMax.Value;
+        if (ceiling > 0) cap = Mathf.Min(cap, ceiling);
+        return cap;
     }
 
     private static void Spawn(Kennel k, int key, ItemInfo info, Pet a, Pet b, float pair, float now)

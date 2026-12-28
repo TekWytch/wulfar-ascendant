@@ -1,5 +1,72 @@
 # Changelog
 
+## 0.6.11 - 2026-12-28
+
+Trough depth is off by default. The patches are still in the mod; the shipped trough is the game's own.
+
+- **`KennelFoodStackSize` is now 1 and `KennelFoodFullStacks` false.** At those values `Plugin.Awake` installs no trough postfix at all, so there is nothing for the server to reject: ten slots, one item per slot, exactly as the game ships it.
+- **A dog died, and the trough is the only thing that changed.** The only record is a death toast at login — no pet-death line in the server log, and nothing pet-related in the settlement event log's 40 events. That is not proof of cause, which is the point: the trough is not load-bearing for feeding (dogs also eat from nearby containers and from unskinned carcasses), so a change that cannot be cleared goes back off.
+- **The server was rejecting the deeper trough anyway.** In one field session on a dedicated server: 63 `uncountable` rejections across roughly 1,300 container mutations, the server rolling the container state back each time. A deeper trough the server quietly undoes is worse than no deeper trough.
+- **Updating from 0.6.9 or 0.6.10 does not restore the defaults.** BepInEx never rewrites a value already in the file, so `BepInEx/config/com.aelith.aska.wulfar_ascendant.cfg` keeps `KennelFoodStackSize = 20` and `KennelFoodFullStacks = true` after you drop in the new DLL. Set both by hand, or delete the cfg and let the mod write a fresh one.
+- **Re-enabling is a config edit, not a rebuild** — but only on a server running the same patched build. Check that `grep -ac uncountable <server log>` reads 0 before trusting it.
+- **`ReviveFraction` stays at 0.4** (from 0.6.9). Nothing else changes: no new UI, no hotkeys, nothing written to the save.
+
+## 0.6.10 - 2026-12-28
+
+One full stack per slot, using each food's own stack size.
+
+- **The trough postfix now reads `ItemInfo.stackSize`** instead of a fixed number, so a slot holds however deep that food stacks in a backpack. Red meat holds 10, so a 10-slot kennel trough holds 100 food — field-confirmed 2026-12-28.
+- **`KennelFoodFullStacks`** picks between that per-item depth and the fixed `KennelFoodStackSize` value from 0.6.9.
+- **A hardcoded 20 was the wrong shape of answer twice over:** it is not the game's meat stack (red meat stacks 10), and the 20 that put 200 items in a trough in 0.6.9 came from overriding the item's own limit rather than respecting it. Other foods stack differently again.
+- Ships off by default from 0.6.11 onward.
+
+## 0.6.9 - 2026-12-27
+
+Deeper kennel trough slots, and a revive fraction that means something.
+
+- **`KennelFoodStackSize` (default 20 in this version)** raises the per-slot stack for the two kennel food containers only. Matching is by container-type name, so the 13 field and livestock troughs are untouched, and the patch never lowers a value a type already has.
+- **Capacity stays 10.** Capacity is what the slot grid and interaction layout are drawn from; raising it would mean 200 slots on screen. Ten slots stay ten slots, each holding more.
+- **`ReviveFraction` default 1.0 → 0.4:** a downed dog comes back at 40% of its pool instead of full.
+- **Field-confirmed:** meat 10 → 20 per slot, 200 food in a kennel trough.
+- Superseded by 0.6.10's per-item depth, and switched off entirely in 0.6.11.
+
+## 0.6.6 - 2026-12-26
+
+The pet probe learned the join key.
+
+- **The probe logs the pet's name and world position.** `upid` turned out to be runtime-only on the save side, so name plus position is what actually pairs a logged pet with an entry in the save file.
+- **The stale `BepInPlugin` version string is fixed** — it now tracks the assembly version instead of a hand-typed constant that had drifted.
+
+## 0.6.4 - 2026-12-26
+
+- **The pet probe reads the pet's own storage** instead of the kennel's owner list, so hosted and owned pets both report correctly.
+
+## 0.6.3 - 2026-12-26
+
+The last keybind is gone. The mod no longer reads the keyboard at all.
+
+- **`[Audit] Key` is removed, and `KeyCode.BackQuote` with it.** The audit was the only thing in this
+  mod that watched input; the mod now changes nothing the player sees or presses. Config files are
+  fine, keys are not — a keybind is a permanent input surface (conflicts with other mods, controller
+  paths, remapping, and a silent failure mode that looks exactly like "nothing to report").
+- **`[Audit] IntervalSeconds` (default 0) replaces it.** The audit still runs once automatically as
+  soon as a kennel and a dog both exist; set this to repeat the dump on a timer (minimum 10s, values
+  below that are ignored). 0 keeps the old single-pass behaviour.
+- **The per-keypress diagnostics are gone too** (`key seen: …`, the hotkey probe line). They existed
+  only to prove the key was reaching the game.
+- **Removing the key from an existing config is safe.** BepInEx leaves the orphaned `Key` line in
+  place and ignores it; delete it by hand if you want a clean file.
+- **Behaviour at defaults is unchanged.**
+
+## 0.6.2 - 2026-12-26
+
+A correction to how pet survival handles a dog that is already down, plus a configurable revive fraction.
+
+- **A downed dog was read as a healthy one.** The floor branch took its percentage from vitality after the floor had been applied, so a pet at zero health logged `0 -> 195 of 195 (100%)` and came back at full. The ratio is now taken from health before the floor, and a pet genuinely at zero logs `REVIVE downed pet` instead of being passed off as a percentage.
+- **`PetReviveFraction` (default 1.0).** What a downed dog returns with, as a share of its pool. 1.0 is what 0.6.1 and earlier did; lower it if a dog should come back diminished.
+- **No balance change at defaults.** Same pools, same thresholds, same behaviour - except in the zero-health case that was wrong.
+- **Known issues and open questions are now in the README,** including the fact that this fix has not yet been exercised in a live fight. That is deliberate: the version that ships should say what it has not proven.
+
 ## 0.6.1 - 2026-12-26
 
 Packaging only - the plugin binary is unchanged except for its version string.

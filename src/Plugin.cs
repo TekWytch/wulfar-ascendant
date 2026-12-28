@@ -17,7 +17,10 @@ public class Plugin : BasePlugin
     // Must stay in step with <Version> in the csproj. It has drifted before (0.4.1 const shipping
     // inside a 0.5.x build), which makes every log line lie about what is actually running, so the
     // load banner now prints the assembly version too and warns when the two disagree.
-    public const string Version = "0.6.1";
+    public const string Version = "0.6.11";   // MUST match <Version> in WulfarAscendant.csproj -
+                                             // BepInEx logs THIS string, not the assembly version, so a
+                                             // csproj-only bump leaves the banner stale (cost us a
+                                             // "which build actually loaded?" round trip on 0.6.4).
 
     internal static ManualLogSource L;
     internal static Harmony Harmony;
@@ -31,6 +34,27 @@ public class Plugin : BasePlugin
         PetDamage.Install(Harmony);
         PettingAudio.Install(Harmony);
         Harmony.PatchAll(typeof(FeedFix));
+
+        // Deeper kennel trough slots (KennelFood.cs). Installed when full-stack mode is on OR a fixed
+        // depth is configured, so turning both off leaves no postfix installed at all.
+        if (Cfg.KennelFoodFullStacks.Value || Cfg.KennelFoodStackSize.Value > 1)
+        {
+            try
+            {
+                Harmony.PatchAll(typeof(TroughStackByClass));
+                Harmony.PatchAll(typeof(TroughStackByItem));
+                L.LogInfo($"[food] kennel trough slots: " +
+                          (Cfg.KennelFoodFullStacks.Value
+                              ? "one full stack per slot (the item's own stackSize, e.g. 10 red meat)"
+                              : $"{Cfg.KennelFoodStackSize.Value} per slot") +
+                          $" ({Cfg.KennelFoodTypes.Value}) - slot count untouched");
+            }
+            catch (Exception e)
+            {
+                L.LogWarning($"[food] could not patch trough stack size ({e.GetType().Name}: {e.Message}); " +
+                             "troughs stay at vanilla depth.");
+            }
+        }
         Harmony.PatchAll(typeof(DamageProbeCharacter));
         Harmony.PatchAll(typeof(DamageProbePlayer));
 
@@ -189,11 +213,17 @@ internal static class Cfg
     internal static ConfigEntry<bool> ArmorInheritEnabled;
     internal static ConfigEntry<float> PetIncomingMultiplier;
     internal static ConfigEntry<float> PetVitalityFloor;
+    internal static ConfigEntry<float> PetReviveFraction;
     internal static ConfigEntry<float> PetThreatScore;
     internal static ConfigEntry<float> ArmorInheritFraction;
     internal static ConfigEntry<float> ArmorMitigationK;
     internal static ConfigEntry<float> ArmorMitigationCap;
     internal static ConfigEntry<int> InheritLog;
+
+    // ---- [Feeding] trough depth ------------------------------------------------------------
+    internal static ConfigEntry<int> KennelFoodStackSize;
+    internal static ConfigEntry<bool> KennelFoodFullStacks;
+    internal static ConfigEntry<string> KennelFoodTypes;
 
     // ---- [Threat] --------------------------------------------------------------------------
     internal static ConfigEntry<bool> ThreatTuningEnabled;
@@ -206,6 +236,9 @@ internal static class Cfg
     internal static ConfigEntry<float> BreedRadius;
     internal static ConfigEntry<float> BreedRoam;
     internal static ConfigEntry<int> BreedCap;
+    internal static ConfigEntry<float> BreedMilitiaRatio;
+    internal static ConfigEntry<int> BreedMilitiaMin;
+    internal static ConfigEntry<int> BreedMilitiaMax;
     internal static ConfigEntry<float> BreedCooldown;
     internal static ConfigEntry<bool> BreedRequireFood;
     internal static ConfigEntry<int> BreedMinFood;
@@ -216,6 +249,7 @@ internal static class Cfg
 
     // ---- [Dev] -----------------------------------------------------------------------------
     internal static ConfigEntry<bool> EnableLoginProbe;
+    internal static ConfigEntry<bool> ProbePetIdentity;
 
     // ---- [Petting] -------------------------------------------------------------------------
     internal static ConfigEntry<bool> PetMuteComplete;
@@ -226,7 +260,7 @@ internal static class Cfg
     // ---- [Audit] ---------------------------------------------------------------------------
     internal static ConfigEntry<bool> AuditEnabled;
     internal static ConfigEntry<bool> AuditChangeAlerts;
-    internal static ConfigEntry<KeyCode> AuditKey;
+    internal static ConfigEntry<float> AuditIntervalSeconds;
 
     internal static void Init(ConfigFile c)
     {
@@ -265,6 +299,27 @@ internal static class Cfg
 
         VerboseInterventions = c.Bind(feed, "LogFirstNInterventions", 5,
             "How many range rewrites to log in full detail at Info level (0 = none).");
+
+        KennelFoodStackSize = c.Bind(feed, "KennelFoodStackSize", 1,
+            "How many of ONE food item fit in a kennel trough slot. DEFAULT 1 = vanilla. " +
+            "Do NOT raise this on a dedicated server that is not itself running this mod: the server " +
+            "flags raw red meat as UNCOUNTABLE (stack depth 1) and rejects every deeper stack with " +
+            "'Remote tried to change the count of ... that is uncountable', keeping 1 per slot while " +
+            "the client shows a full trough - dogs then starve in front of apparently full food. " +
+            "Retired as a default 2026-12-28 for exactly that reason. The slot COUNT is always left " +
+            "at 10; only depth changes, so depth 20 x 10 slots = 200 items. Matched by container-type " +
+            "name, never by capacity. 0 or 1 = vanilla behaviour.");
+
+        KennelFoodFullStacks = c.Bind(feed, "KennelFoodFullStacks", false,
+            "One FULL stack of whatever food you put in: each slot holds that item's own stackSize (red meat " +
+            "stacks 10). Off (default) = vanilla. Only correct when the SERVER also runs this mod: a vanilla " +
+            "server treats red meat as uncountable and silently rejects the deeper stacks. " +
+            "With this on, KennelFoodStackSize is only the fallback for code paths that never name an item.");
+
+        KennelFoodTypes = c.Bind(feed, "KennelFoodTypes", "Storage_SmallItems_DogFood",
+            "Comma-separated ItemContainerType names whose slots get KennelFoodStackSize. Default is the " +
+            "kennel trough only: the field troughs (Storage_SmallItems_FoodTrough, 13 users) are a " +
+            "different asset and are deliberately not touched.");
 
         LogEverySearch = c.Bind(diag, "LogEverySearch", false,
             "Log one line per food search: pet, starving state, ranges used, and what changed.");
@@ -392,6 +447,18 @@ internal static class Cfg
             "is rescaled to keep its current percentage, so this grants a bigger pool, not a heal. " +
             "0 disables.");
 
+        PetReviveFraction = c.Bind(surv, "ReviveFraction", 0.4f,
+            "Fraction of the NEW pool a DOWNED pet (health read as 0 when the floor is applied) is " +
+            "revived to. 1.0 = full, which is what 0.6.1 and earlier did while logging it as a " +
+            "misleading \"100%\"; 0 = leave it downed and let the game decide. Measured 2026-12-26 in " +
+            "a Winter invasion: the old code took the ratio from the POST-floor state, where it is " +
+            "always 1.0, so a 0-health dog was silently restored to a full 195 pool. It is now a " +
+            "labelled policy (log reads REVIVE) instead of a heal disguised as a percentage. " +
+            "DEFAULT 0.4 since 0.6.9 (Aelith, 2026-12-26): at 1.0 a downed dog came back at FULL " +
+            "health, so no fight could ever cost a dog and even a blood moon had no stakes. 0.4 keeps " +
+            "every offensive buff - the pack still hits at PetDamageMultiplier - and only makes a loss " +
+            "cost recovery time. 1.0 restores the old behaviour.");
+
         PetThreatScore = c.Bind(surv, "PetThreatScore", 0f,
             "EXPERIMENTAL. Attribute_ThreatScore (id 18) that no creature in the game actually " +
             "carries - dogs read 15, villagers 10, mobs 5 off their data sheets, which is why a " +
@@ -432,6 +499,12 @@ internal static class Cfg
             "for 120s and prints a verdict on whether vanilla walks it home, warps it, or leaves it. " +
             "Writes nothing to the game. Off by default - the login-recall feature is parked.");
 
+        ProbePetIdentity = c.Bind(dev, "PetIdentityProbe", false,
+            "Read-only diagnostic: dumps each pet's serializable components and the DataObject tree " +
+            "the game itself writes, which is where the save's pet ids (stnc = 2201) come from. " +
+            "This is the probe that would let combat logs be joined to save snapshots. Writes " +
+            "nothing; logs at most 6 pets per session.");
+
         // ---- [Audit] ----------------------------------------------------------------------
         const string pet = "Petting";
 
@@ -459,23 +532,25 @@ internal static class Cfg
 
         const string audit = "Audit";
         AuditEnabled = c.Bind(audit, "Enabled", false,
-            "Read-only kennel/dog reconnaissance, OFF by default. Turn it on when you want the dump " +
-            "(or press the key below): kennel dog-box and food containers, release-when-grown flag, worker " +
+            "Read-only kennel/dog reconnaissance, OFF by default. Turn it on when you want the dump: " +
+            "it runs once automatically as soon as a kennel and a dog both exist (or set IntervalSeconds " +
+            "to repeat it): kennel dog-box and food containers, release-when-grown flag, worker " +
             "capacity and assigned villagers, every component on each dog, each dog's unique id, " +
             "age, perks manager, serializable list and full named attribute table, plus a compact " +
             "player attribute table for scale comparison. Writes nothing to game state.");
 
-        AuditKey = c.Bind(audit, "Key", KeyCode.BackQuote,
-            "Key that triggers another audit pass, so the dump can be repeated after feeding the "
-            + "trough, adding a second dog, or a pup maturing. An automatic pass also runs once "
-            + "shortly after a kennel and a dog both exist. Default is backquote because F1-F11 are "
-            + "already bound by other mods on this install and F12 is Steam's screenshot key.");
+        AuditIntervalSeconds = c.Bind(audit, "IntervalSeconds", 0f,
+            "Repeat the full audit dump on a timer, in seconds. 0 = off, and the single automatic " +
+            "pass is all you get. There is no keybind: this mod changes nothing the player sees or " +
+            "presses. Use this when you want repeated dumps after feeding the trough, adding a " +
+            "second dog, or while a pup matures. Minimum 10 seconds; values below that are ignored.");
 
         AuditChangeAlerts = c.Bind(audit, "ChangeAlerts", true,
             "Print one line when a dog's numbers actually move (fed, aged, strength, vitality, dog " +
             "combat, dogs added or lost). This replaces the old behaviour of dumping the entire sixty-" +
             "line audit every time a dog aged a fraction, which is what flooded the console. The full " +
-            "dump is still on the key. Off = completely silent between key presses.");
+            "dump still runs once automatically, and IntervalSeconds repeats it. Off = completely " +
+            "silent between change lines.");
 
         // ---- [Breeding] -------------------------------------------------------------------
         const string breed = "Breeding";
@@ -502,10 +577,26 @@ internal static class Cfg
             + "measures the pen, and released dogs roam well outside it, which made the gate see 0-1 "
             + "dogs at a time. 0 = trust the collider alone.");
 
-        BreedCap = c.Bind(breed, "MaxDogs", 8,
-            "Hard cap on dogs (pups included) hosted by this kennel. At the cap the pen stops breeding - "
-            + "this is the Valheim behaviour, eggs count the same way, and it is the thing that "
-            + "keeps a pen from breeding itself into a lag machine. 0 = no cap.");
+        BreedCap = c.Bind(breed, "MaxDogs", 16,
+            "Per-kennel safety net: hard cap on dogs (pups included) hosted by this one kennel, so no single "
+            + "pen breeds itself into a lag machine. This is the Valheim behaviour and pups/boxes count "
+            + "the same way. The settlement-wide allowance (MilitiaDogRatio) governs the total pack, so "
+            + "keep this at or above that number or the pen stops first. 0 = no cap.");
+
+        BreedMilitiaRatio = c.Bind(breed, "MilitiaDogRatio", 1f,
+            "Dogs allowed per militia slot that the settlement's Eye of Odin grants, counted across the "
+            + "WHOLE save rather than per kennel. 1 = as many dogs as your militia, so a tier 3 Eye (10 slots) "
+            + "allows 10 dogs and upgrading the Eye is what raises the dog allowance. At the allowance no "
+            + "kennel starts a new pup; no dog already alive is removed. 0 = off, leaving per-kennel MaxDogs "
+            + "as the only cap.");
+
+        BreedMilitiaMin = c.Bind(breed, "MilitiaDogMin", 2,
+            "Floor for the militia-scaled allowance, so a settlement with no Eye of Odin yet still keeps a "
+            + "breeding pair. Only used while MilitiaDogRatio is above 0.");
+
+        BreedMilitiaMax = c.Bind(breed, "MilitiaDogMax", 16,
+            "Hard ceiling on the militia-scaled allowance, whatever the Eye of Odin grants, so a huge village "
+            + "cannot breed itself into a lag machine. 0 = no ceiling.");
 
         BreedCooldown = c.Bind(breed, "CooldownMinutes", 20f,
             "Minutes before the same kennel breeds again. A lone pair breeds serially; a third grown "
