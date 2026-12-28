@@ -65,7 +65,9 @@ This section exists because the mod's claims should be checkable, and a few of t
 
 ## Source and licence
 
-MIT. Source, commit history and per-version diffs: <https://github.com/TekWytch/wulfar-ascendant>.
+MIT. The full text travels inside every download as `LICENSE.txt`, beside the DLL, and is readable at <https://github.com/TekWytch/wulfar-ascendant/blob/main/LICENSE> — so the terms are never a link you have to chase.
+
+Source, commit history and per-version diffs: <https://github.com/TekWytch/wulfar-ascendant>.
 
 ## AI disclosure
 
